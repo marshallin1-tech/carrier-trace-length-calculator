@@ -1,0 +1,5 @@
+# 排除舊版 COM_Insertion_Loss_Calculator 歷史檔案與參考報告
+COM_Insertion_Loss_Calculator_*.html
+history.txt
+*.pdf
+*.PDF
