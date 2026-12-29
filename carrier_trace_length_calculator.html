@@ -620,7 +620,7 @@
         <div class="section-box">
           <div class="section-header">
             <span id="modSectionTitle">Module 端 PCB 板材</span>
-            <span class="section-tag">預設 Mid-Loss</span>
+            <span class="section-tag" id="modMaterialBadge">預設 Mid-Loss</span>
           </div>
           <div class="field">
             <label>Module PCB 材質</label>
@@ -639,7 +639,7 @@
               <span class="unit-tag">dB/in</span>
             </div>
           </div>
-          <div class="note-box">
+          <div class="note-box" id="modMaterialNote">
             依各訊號對應之 Nyquist 頻率自動換算 `dB/in`，乘以 Excel 內 `Module Length` 得出 Module 走線損耗。
           </div>
         </div>
@@ -974,6 +974,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       unit: "mil",
       fileName: "",
       projectTitle: "",
+      modMaterialLock: null,
       rawRows: [],
       filteredOutCount: 0,
       computedRows: [],
@@ -1119,6 +1120,60 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       return rows;
     }
 
+    function parseSummaryModuleMaterial(wb) {
+      const sheet = wb.Sheets["Summary"];
+      if (!sheet) return null;
+      const aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+      for (let r = 0; r < aoa.length; r++) {
+        const row = aoa[r];
+        if (!row) continue;
+        for (let c = 0; c < row.length; c++) {
+          const cellText = String(row[c] || "").trim();
+          if (/module\s*pcb\s*material/i.test(cellText)) {
+            let rawVal = "";
+            for (let k = c + 1; k < row.length; k++) {
+              const v = String(row[k] || "").trim();
+              if (v) { rawVal = v; break; }
+            }
+            if (!rawVal) return null;
+            if (/very\s*low|ultra\s*low/i.test(rawVal)) return { key: "ultralow", rawText: rawVal };
+            if (/low[\s.\-]*loss/i.test(rawVal)) return { key: "low", rawText: rawVal };
+            if (/mid[\s.\-]*loss/i.test(rawVal)) return { key: "mid", rawText: rawVal };
+            if (/fr[\s.\-]*4|standard[\s.\-]*loss/i.test(rawVal)) return { key: "fr4", rawText: rawVal };
+            const num = parseFloat(rawVal);
+            if (!isNaN(num) && num > 0) return { key: "custom", customLoss: num, rawText: rawVal };
+            return null;
+          }
+        }
+      }
+      return null;
+    }
+
+    function applyModuleMaterialLock() {
+      const sel = el("modMaterialSelect");
+      const customInp = el("modCustomLoss");
+      const badge = el("modMaterialBadge");
+      const note = el("modMaterialNote");
+      if (state.modMaterialLock) {
+        sel.value = state.modMaterialLock.key;
+        sel.disabled = true;
+        if (state.modMaterialLock.key === "custom") {
+          customInp.value = state.modMaterialLock.customLoss.toFixed(2);
+        }
+        customInp.disabled = true;
+        badge.textContent = `Excel 鎖定：${state.modMaterialLock.rawText}`;
+        badge.style.background = "#dbeafe";
+        badge.style.color = "#1e40af";
+        note.textContent = `已依 Excel Summary 宣告「${state.modMaterialLock.rawText}」自動套用並鎖定 Module 端 PCB 材質。`;
+      } else {
+        sel.disabled = false;
+        badge.textContent = "預設 Mid-Loss";
+        badge.style.background = "";
+        badge.style.color = "";
+        note.textContent = "Excel 未宣告 Module PCB 材質，您可手動選擇或調整不同板材作為參考。";
+      }
+    }
+
     function handleExcelFile(file) {
       if (!file) return;
       const reader = new FileReader();
@@ -1141,6 +1196,11 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
             title = String(wb.Sheets["Summary"]["A1"].v).trim();
           }
           state.projectTitle = title;
+          state.modMaterialLock = parseSummaryModuleMaterial(wb);
+          if (!state.modMaterialLock) {
+            el("modMaterialSelect").value = "mid";
+          }
+          applyModuleMaterialLock();
 
           let allParsed = [];
           if (wb.SheetNames.includes("All_Signals")) {
@@ -1326,9 +1386,13 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         box.innerHTML = `<span class="meta-pill">尚未載入專案檔案</span>`;
         return;
       }
+      const matPill = state.modMaterialLock
+        ? `<span class="meta-pill active-file">Module PCB：${escapeHtml(state.modMaterialLock.rawText)}（已依 Excel 鎖定）</span>`
+        : `<span class="meta-pill">Module PCB：未宣告（可手動選擇）</span>`;
       box.innerHTML = `
         <span class="meta-pill active-file">專案檔案：${escapeHtml(state.fileName)}</span>
         <span class="meta-pill">模組標題：${escapeHtml(state.projectTitle)}</span>
+        ${matPill}
         <span class="meta-pill">有效高速訊號：${state.rawRows.length} 筆（已略過 ${state.filteredOutCount} 筆低速 / CLK_REF）</span>
       `;
     }
@@ -1625,7 +1689,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
 
       const modMat = el("modMaterialSelect").value;
       const carMat = el("carrierMaterialSelect").value;
-      el("modCustomLoss").disabled = modMat !== "custom";
+      el("modCustomLoss").disabled = Boolean(state.modMaterialLock) || modMat !== "custom";
       el("carrierCustomLoss").disabled = carMat !== "custom";
       if (modMat !== "custom") el("modCustomLoss").value = getMaterialLossPerInch(modMat, refSigId).toFixed(2);
       if (carMat !== "custom") el("carrierCustomLoss").value = getMaterialLossPerInch(carMat, refSigId).toFixed(2);
@@ -1890,7 +1954,10 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       });
 
       el("btnResetParams").addEventListener("click", () => {
-        el("modMaterialSelect").value = "mid";
+        if (!state.modMaterialLock) {
+          el("modMaterialSelect").value = "mid";
+        }
+        applyModuleMaterialLock();
         el("carrierMaterialSelect").value = "mid";
         el("comConnSource").value = "spec";
         state.categorySettings = createDefaultCategorySettings();
