@@ -7,7 +7,7 @@
 - **Excel 模組走線資料匯入 (`.xlsx`)**：
   - 優先讀取 `All_Signals` 工作表；若無，則自動彙整 `PCIE`、`PEG`、`USB3`、`SATA`、`DDI` 分頁。
   - 自動過濾非 `COM_Insertion_Loss_Calculator` 支援之低速介面（如 `USB2`、`LAN`、`LVDS`、`LPC`）與參考時脈訊號（如 `PCIE_CLK_REF`）。
-  - 自動讀取 `Summary!A1` 模組專案標題；重新上傳另一份 Excel 時自動清空並覆蓋現有資料。
+  - 自動讀取 `Summary!A1` 模組專案標題與 `Module PCB Material` 宣告（若有宣告則自動套用並鎖定 Module 端 PCB 材質選單；若未宣告則開放使用者手動選擇）；重新上傳另一份 Excel 時自動清空並覆蓋現有資料。
 - **各分類與 DDI Port 獨立標準設定**：
   - **全域共用設定**：平台（COM Express / COM-HPC）、Module PCB 材質（預設 `Mid-Loss`）、Carrier PCB 材質（預設 `Mid-Loss`）與 Connector 損耗來源。
   - **分類獨立設定**：`PCIE`、`PEG`、`USB3`、`SATA` 各頁籤獨立設定訊號標準（Gen4/5/6 等）、拓撲架構（Device Down/Up、M.2/Cabled）、中繼器模式與 `Target Margin (dB)`。
