@@ -1407,7 +1407,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       const spec = getActiveSpec(sigId, sataArch);
 
       const effectiveRep = row.category === "DDI"
-        ? (setting.repeater === "auto" ? (sig.defaultRepeater || "none") : setting.repeater)
+        ? (sigId === "dp_1_4" ? "none" : (setting.repeater === "auto" ? (sig.defaultRepeater || "none") : setting.repeater))
         : (row.category === "SATA" ? sataCfg.repeater : (state.laneRepeaters[row.laneKey] || "none"));
       const isDdi = isDdiSignal(sigId);
       const isDdiRepeater = effectiveRep !== "none" && isDdi;
@@ -1453,6 +1453,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       let modeLabel = baseSpecLabel;
       let postAvailBudget = null;
       let postRefMil = null;
+      let ddiRepeaterTarget = null;
 
       if (isDdiRepeater) {
         totalBudget = sig.ddiRepeaterBudget;
@@ -1462,7 +1463,8 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         }
         parasiticLoss = Math.max(0, extraVia + extraCap);
         extLoss = 0;
-        modeLabel += " + Redriver";
+        ddiRepeaterTarget = sigId === "hdmi_1_4" ? "TCON" : "Redriver";
+        modeLabel += ` + ${ddiRepeaterTarget}`;
       } else if (isNonDdiRedriver) {
         const eqGain = Math.max(0, parseFloat(setting.redriverGain) || 0);
         postAvailBudget = eqGain - extLoss;
@@ -1480,6 +1482,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         baseSpecLabel,
         sataArch,
         effectiveRep,
+        ddiRepeaterTarget,
         appliedSpecName: modeLabel,
         modLossDb: modTraceLoss,
         availBudgetDb: availCarrierDb,
@@ -1647,11 +1650,17 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
               <div class="grid-2">
                 <div class="field">
                   <label>中繼器模式</label>
-                  <select data-ddi-port="${escapeHtml(port)}" data-field="repeater">
-                    <option value="auto" ${st.repeater === "auto" ? "selected" : ""}>依規範預設 (HDMI/DP2.1 啟用)</option>
-                    <option value="none" ${st.repeater === "none" ? "selected" : ""}>無中繼器 (Passive)</option>
-                    <option value="redriver" ${st.repeater === "redriver" ? "selected" : ""}>含 Redriver (Table 88/89)</option>
+                  ${st.signalId === "dp_1_4" ? `
+                  <select data-ddi-port="${escapeHtml(port)}" data-field="repeater" disabled>
+                    <option value="none" selected>無中繼器 (DP 1.4)</option>
                   </select>
+                  ` : `
+                  <select data-ddi-port="${escapeHtml(port)}" data-field="repeater">
+                    <option value="auto" ${st.repeater === "auto" ? "selected" : ""}>${st.signalId === "hdmi_1_4" ? "依規範預設 (預設啟用 TCON)" : "依規範預設 (預設啟用 Redriver)"}</option>
+                    <option value="none" ${st.repeater === "none" ? "selected" : ""}>無中繼器 (Passive)</option>
+                    <option value="redriver" ${st.repeater === "redriver" ? "selected" : ""}>${st.signalId === "hdmi_1_4" ? "含 TCON (Table 89)" : "含 Redriver (Table 88/89)"}</option>
+                  </select>
+                  `}
                 </div>
                 <div class="field">
                   <label>Target Margin</label>
@@ -1892,9 +1901,12 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         const tr = document.createElement("tr");
         const isOver = r.availBudgetDb <= 0;
         const budgetHtml = `<span style="color:${isOver ? "var(--fail)" : "inherit"}; font-weight:700;">${r.availBudgetDb.toFixed(2)}</span>`;
-        const sugLenHtml = r.postRefMil !== null
-          ? `<div><strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">Pre-Channel: ${formatLenFromMil(r.suggestedCarrierMil)}</strong></div><div style="font-size:11px; font-weight:500; color:var(--text-dim); margin-top:2px;" title="不含 AC Cap、Via 損耗，僅供參考">Post-Channel (參考): ${formatLenFromMil(r.postRefMil)}</div>`
-          : `<strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">${formatLenFromMil(r.suggestedCarrierMil)}</strong>`;
+        let sugLenHtml = `<strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">${formatLenFromMil(r.suggestedCarrierMil)}</strong>`;
+        if (r.postRefMil !== null) {
+          sugLenHtml = `<div><strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">Pre-Channel: ${formatLenFromMil(r.suggestedCarrierMil)}</strong></div><div style="font-size:11px; font-weight:500; color:var(--text-dim); margin-top:2px;" title="不含 AC Cap、Via 損耗，僅供參考">Post-Channel (參考): ${formatLenFromMil(r.postRefMil)}</div>`;
+        } else if (r.ddiRepeaterTarget) {
+          sugLenHtml = `<strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">Module → ${r.ddiRepeaterTarget}: ${formatLenFromMil(r.suggestedCarrierMil)}</strong>`;
+        }
 
         let specCellHtml = escapeHtml(r.appliedSpecName);
         if (r.category === "SATA") {
