@@ -758,7 +758,7 @@
               <th>套用計算標準</th>
               <th class="num">Module 損耗 (dB)</th>
               <th class="num">可用 Carrier 預算 (dB)</th>
-              <th class="num">建議 Carrier 長度 (<span class="len-unit">mil</span>)</th>
+              <th class="num">Carrier 走線長度 (<span class="len-unit">mil</span>) Max.</th>
             </tr>
           </thead>
           <tbody id="resultTbody">
@@ -1011,8 +1011,16 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       return signalId.startsWith("dp_") || signalId.startsWith("hdmi_");
     }
 
-    function extractDdiPort(signalName) {
-      const m = String(signalName || "").trim().match(/^(DDI\d+)/i);
+    function extractDdiPort(signalName, groupText = "") {
+      const grp = String(groupText || "").trim();
+      if (grp) {
+        const gm = grp.match(/^(e?DP\d*|DDI\d+)/i);
+        if (gm) {
+          const tag = gm[1];
+          return /^edp$/i.test(tag) ? "eDP" : tag.toUpperCase();
+        }
+      }
+      const m = String(signalName || "").trim().match(/^(DDI\d+|DDIA|DDIB|TCP\d+)/i);
       return m ? m[1].toUpperCase() : "DDI";
     }
 
@@ -1090,9 +1098,11 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       const findCol = (keywords) => headers.findIndex((h) => keywords.some((k) => h === k || h.includes(k)));
 
       const idxCat = findCol(["category"]);
-      const idxPin = findCol(["pin"]);
+      const idxPin = headers.findIndex((h) => h === "pin" || /^pin\b/.test(h));
+      const idxGroup = headers.findIndex((h) => h.includes("group") || h.includes("lane"));
       const idxSig = findCol(["signal name", "signal"]);
-      const idxModLen = findCol(["module length"]);
+      let idxModLen = headers.findIndex((h) => h === "module length (mil)" || (h.includes("module length") && !h.includes("come") && !h.includes("com-hpc")));
+      if (idxModLen === -1) idxModLen = findCol(["module length"]);
       const idxRemark = findCol(["topology", "remark"]);
 
       const rows = [];
@@ -1100,7 +1110,8 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         const row = aoa[r];
         if (!row || row.every((cell) => String(cell).trim() === "")) continue;
         const sigName = idxSig >= 0 ? String(row[idxSig] || "").trim() : "";
-        const pin = idxPin >= 0 ? String(row[idxPin] || "").trim() : "";
+        const groupText = idxGroup >= 0 ? String(row[idxGroup] || "").trim() : "";
+        const pin = idxPin >= 0 ? String(row[idxPin] || "").trim() : groupText;
         if (!sigName && !pin) continue;
 
         const catRaw = idxCat >= 0 ? String(row[idxCat] || "").trim() : "";
@@ -1111,6 +1122,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         rows.push({
           category,
           pin,
+          groupText,
           signalName: sigName,
           modLenMil: modLenMil !== null ? modLenMil : 0,
           remark
@@ -1212,15 +1224,16 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
             });
           }
 
-          // 過濾：僅保留 COM_Insertion_Loss_Calculator 支援分類，且排除 CLK_REF 參考時脈訊號
+          // 過濾：僅保留 COM_Insertion_Loss_Calculator 支援分類，且排除 CLK_REF 參考時脈訊號與 DDI CTRLCLK/CTRLDATA
           const kept = [];
           let skipped = 0;
           allParsed.forEach((r) => {
             const isSupportedCat = SUPPORTED_CATEGORIES.includes(r.category);
             const isClkRef = /clk_ref/i.test(r.signalName);
-            if (isSupportedCat && !isClkRef) {
+            const isDdiCtrl = r.category === "DDI" && /ctrlclk|ctrldata/i.test(r.signalName);
+            if (isSupportedCat && !isClkRef && !isDdiCtrl) {
               if (r.category === "DDI") {
-                r.ddiPort = extractDdiPort(r.signalName);
+                r.ddiPort = extractDdiPort(r.signalName, r.groupText);
               }
               kept.push(r);
             } else {
@@ -1861,7 +1874,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       if (!rows.length) return;
       const headers = [
         "Category", "PIN", "Signal Name", "Applied Spec",
-        "Available Carrier Budget (dB)", "Suggested Carrier Length (mil)"
+        "Available Carrier Budget (dB)", "Carrier 走線長度 (mil) Max."
       ];
       const csvLines = [headers.join(",")];
       rows.forEach((r) => {
