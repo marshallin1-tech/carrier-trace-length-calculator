@@ -594,7 +594,7 @@
       <div class="upload-zone" id="uploadZone">
         <div class="upload-info">
           <div class="upload-title">點擊選擇或拖放 `.xlsx` 檔案至此處</div>
-          <div class="upload-desc">優先讀取 `All_Signals` 工作表；若無，則自動彙整 `PCIE` / `PEG` / `USB2` / `USB3` / `DDI` / `LAN` / `SATA` / `LVDS` / `LPC` 分頁</div>
+          <div class="upload-desc">請提供 Module 訊號線長表</div>
         </div>
         <div>
           <input type="file" id="xlsxFileInput" accept=".xlsx,.xls" style="display:none;" />
@@ -759,12 +759,11 @@
               <th class="num">Module 損耗 (dB)</th>
               <th class="num">可用 Carrier 預算 (dB)</th>
               <th class="num">建議 Carrier 長度 (<span class="len-unit">mil</span>)</th>
-              <th class="wrap-col">Topology / Remark</th>
             </tr>
           </thead>
           <tbody id="resultTbody">
             <tr>
-              <td colspan="9" class="empty-state">尚未載入 Excel 檔案，請於上方拖放或選擇 `.xlsx` 檔案。</td>
+              <td colspan="8" class="empty-state">尚未載入 Excel 檔案，請於上方拖放或選擇 `.xlsx` 檔案。</td>
             </tr>
           </tbody>
         </table>
@@ -1732,7 +1731,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       el("kpiWarnSub").textContent = failCount > 0 ? `共有 ${failCount} 筆可用預算 ≤ 0 dB` : "所有顯示訊號皆具正值預算";
 
       if (rows.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="empty-state">${state.rawRows.length ? "查無符合篩選條件之訊號。" : "尚未載入 Excel 檔案，請於上方拖放或選擇 `.xlsx` 檔案。"}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="empty-state">${state.rawRows.length ? "查無符合篩選條件之訊號。" : "尚未載入 Excel 檔案，請於上方拖放或選擇 `.xlsx` 檔案。"}</td></tr>`;
         el("tableSummaryHint").textContent = state.rawRows.length ? "0 筆符合條件" : "請上傳 `.xlsx` 檔案以檢視計算結果";
         return;
       }
@@ -1755,7 +1754,6 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
           <td class="num mono">${r.modLossDb.toFixed(2)}</td>
           <td class="num mono">${budgetHtml}</td>
           <td class="num mono">${sugLenHtml}</td>
-          <td class="wrap-col" style="color:var(--text-muted);">${escapeHtml(r.remark)}</td>
         `;
         frag.appendChild(tr);
       });
@@ -1862,18 +1860,14 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       const rows = getFilteredRows();
       if (!rows.length) return;
       const headers = [
-        "Category", "PIN", "Signal Name", "Module Length (mil)", "Applied Spec",
-        "Module Loss (dB)", "Available Carrier Budget (dB)",
-        "Suggested Carrier Length (mil)", "Suggested Carrier Length (inch)",
-        "Topology / Remark"
+        "Category", "PIN", "Signal Name", "Applied Spec",
+        "Available Carrier Budget (dB)", "Suggested Carrier Length (mil)"
       ];
       const csvLines = [headers.join(",")];
       rows.forEach((r) => {
         const vals = [
-          r.category, r.pin, r.signalName, r.modLenMil.toFixed(2), r.appliedSpecName,
-          r.modLossDb.toFixed(2), r.availBudgetDb.toFixed(2),
-          r.suggestedCarrierMil.toFixed(2), (r.suggestedCarrierMil / 1000).toFixed(3),
-          r.remark
+          r.category, r.pin, r.signalName, r.appliedSpecName,
+          r.availBudgetDb.toFixed(2), r.suggestedCarrierMil.toFixed(2)
         ].map((v) => `"${String(v).replace(/"/g, '""')}"`);
         csvLines.push(vals.join(","));
       });
