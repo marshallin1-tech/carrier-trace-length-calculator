@@ -709,7 +709,7 @@
             </div>
           </div>
           <div class="note-box">
-            各訊號分類將依自身 Nyquist 頻率自動查表或內插計算 Connector 損耗（DDI Redriver 模式依 Table 88/89 處理）。
+            各訊號分類將依自身 Nyquist 頻率自動查表或內插計算 Connector 損耗（DDI Redriver 模式依 COM HPC Spec. R1.3 Table 88/89 處理）。
           </div>
         </div>
       </div>
@@ -965,10 +965,10 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
 
     function createDefaultCategorySettings() {
       return {
-        PCIE: { signalId: "pcie_gen4", arch: "down", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0 },
-        PEG:  { signalId: "pcie_gen4", arch: "down", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0 },
-        USB3: { signalId: "usb3_gen2", arch: "none", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0 },
-        SATA: { signalId: "sata_gen3", arch: "m2",   repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0 },
+        PCIE: { signalId: "pcie_gen4", arch: "down", repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0 },
+        PEG:  { signalId: "pcie_gen4", arch: "down", repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0 },
+        USB3: { signalId: "usb3_gen2", arch: "none", repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0 },
+        SATA: { signalId: "sata_gen3", arch: "m2",   repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0 },
         DDI:  {
           ports: {
             DDI1: { signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0 },
@@ -989,6 +989,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       projectTitle: "",
       modMaterialLock: null,
       laneRepeaters: {},
+      sataLaneConfigs: {},
       rawRows: [],
       filteredOutCount: 0,
       computedRows: [],
@@ -1277,6 +1278,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
           // 清空並覆蓋現有專案資料
           state.rawRows = [];
           state.laneRepeaters = {};
+          state.sataLaneConfigs = {};
           state.filteredOutCount = 0;
           state.computedRows = [];
           state.activeCategory = "ALL";
@@ -1398,12 +1400,15 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       const setting = getRowSetting(row);
       const sigId = setting.signalId;
       const sig = SIGNALS.find((s) => s.id === sigId);
-      const sataArch = row.category === "SATA" ? setting.arch : "m2";
+      const sataCfg = row.category === "SATA"
+        ? (state.sataLaneConfigs[row.laneKey] || { arch: setting.arch, repeater: "none" })
+        : null;
+      const sataArch = row.category === "SATA" ? sataCfg.arch : "m2";
       const spec = getActiveSpec(sigId, sataArch);
 
       const effectiveRep = row.category === "DDI"
         ? (setting.repeater === "auto" ? (sig.defaultRepeater || "none") : setting.repeater)
-        : (state.laneRepeaters[row.laneKey] || "none");
+        : (row.category === "SATA" ? sataCfg.repeater : (state.laneRepeaters[row.laneKey] || "none"));
       const isDdi = isDdiSignal(sigId);
       const isDdiRepeater = effectiveRep !== "none" && isDdi;
       const isNonDdiRedriver = effectiveRep === "redriver" && !isDdi;
@@ -1446,6 +1451,9 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       }
 
       let modeLabel = baseSpecLabel;
+      let postAvailBudget = null;
+      let postRefMil = null;
+
       if (isDdiRepeater) {
         totalBudget = sig.ddiRepeaterBudget;
         pkgLoss = 0;
@@ -1456,8 +1464,11 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         extLoss = 0;
         modeLabel += " + Redriver";
       } else if (isNonDdiRedriver) {
+        const eqGain = Math.max(0, parseFloat(setting.redriverGain) || 0);
+        postAvailBudget = eqGain - extLoss;
+        postRefMil = Math.max(0, postAvailBudget / carLossRate) * 1000;
         extLoss = sig.redriverRxLoss || 3.0;
-        modeLabel += " + Pre-Redriver";
+        modeLabel += " + Redriver";
       }
 
       const availCarrierDb = totalBudget - pkgLoss - modTraceLoss - connLoss - parasiticLoss - extLoss - targetMargin;
@@ -1467,17 +1478,43 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       return {
         ...row,
         baseSpecLabel,
+        sataArch,
         effectiveRep,
         appliedSpecName: modeLabel,
         modLossDb: modTraceLoss,
         availBudgetDb: availCarrierDb,
-        suggestedCarrierMil: suggestedMil
+        suggestedCarrierMil: suggestedMil,
+        postAvailBudget,
+        postRefMil
       };
+    }
+
+    function computePostPreviewText(cat) {
+      const st = state.categorySettings[cat];
+      if (!st) return "";
+      const sig = SIGNALS.find((s) => s.id === st.signalId);
+      const sataArch = cat === "SATA" ? st.arch : "m2";
+      const spec = getActiveSpec(st.signalId, sataArch);
+      const extLoss = st.signalId.startsWith("pcie_")
+        ? (st.arch === "down" ? (st.signalId === "pcie_gen4" ? 3.0 : 4.0) : (sig.slotCardLoss || 8.0))
+        : (spec.ioConnLoss + spec.extBudgetLoss);
+      const eqGain = Math.max(0, parseFloat(st.redriverGain) || 0);
+      const postBudget = eqGain - extLoss;
+      const carMat = el("carrierMaterialSelect").value;
+      const carRate = carMat === "custom"
+        ? Math.max(0.01, parseFloat(el("carrierCustomLoss").value) || 1.0)
+        : getMaterialLossPerInch(carMat, st.signalId);
+      const postMil = Math.max(0, postBudget / carRate) * 1000;
+      return `Post-channel 參考（選 Redriver 時）：EQ ${eqGain.toFixed(1)} − 外部 ${extLoss.toFixed(2)} = ${postBudget.toFixed(2)} dB → 約 ${formatLenFromMil(postMil)} ${state.unit}（不含 AC Cap / Via，僅供參考）`;
     }
 
     function recalculateAll() {
       state.computedRows = state.rawRows.map(calculateRow);
       updateGlobalMaterialLabels();
+      const postPreview = el("postPreviewNote");
+      if (postPreview && state.activeCategory !== "ALL" && state.activeCategory !== "DDI") {
+        postPreview.textContent = computePostPreviewText(state.activeCategory);
+      }
       renderTableAndKpis();
     }
 
@@ -1713,18 +1750,27 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
           </div>
           <div class="section-box">
             <div class="section-header">
-              <span>設計剩餘餘裕 (Margin)</span>
-              <span class="section-tag">Margin</span>
+              <span>餘裕與 Redriver EQ 預算</span>
+              <span class="section-tag">Margin / EQ</span>
             </div>
-            <div class="field">
-              <label>設計剩餘餘裕 (Target Margin)</label>
-              <div class="input-with-unit">
-                <input type="number" step="0.1" min="0" value="${Number(st.margin).toFixed(1)}" data-cat-field="margin" />
-                <span class="unit-tag">dB</span>
+            <div class="grid-2">
+              <div class="field">
+                <label>設計剩餘餘裕 (Margin)</label>
+                <div class="input-with-unit">
+                  <input type="number" step="0.1" min="0" value="${Number(st.margin).toFixed(1)}" data-cat-field="margin" />
+                  <span class="unit-tag">dB</span>
+                </div>
+              </div>
+              <div class="field">
+                <label>Redriver EQ Gain</label>
+                <div class="input-with-unit">
+                  <input type="number" step="0.5" min="0" value="${Number(st.redriverGain).toFixed(1)}" data-cat-field="redriverGain" />
+                  <span class="unit-tag">dB</span>
+                </div>
               </div>
             </div>
-            <div class="note-box">
-              有無 Redriver 請於下方「4. 明細表 → 套用計算標準」依各 Lane 直接切換（同組 TX/RX 將同步更新）。
+            <div class="note-box" id="postPreviewNote">
+              ${computePostPreviewText(cat)}
             </div>
           </div>
           <div class="section-box">
@@ -1758,7 +1804,13 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         const ev = ctrl.tagName === "SELECT" ? "change" : "input";
         ctrl.addEventListener(ev, () => {
           const f = ctrl.dataset.catField;
-          state.categorySettings[cat][f] = ctrl.type === "number" ? (parseFloat(ctrl.value) || 0) : ctrl.value;
+          const val = ctrl.type === "number" ? (parseFloat(ctrl.value) || 0) : ctrl.value;
+          state.categorySettings[cat][f] = val;
+          if (cat === "SATA" && f === "arch") {
+            Object.keys(state.sataLaneConfigs).forEach((k) => {
+              state.sataLaneConfigs[k].arch = val;
+            });
+          }
           if (f === "signalId" || f === "arch") renderCategoryConfigPanel();
           recalculateAll();
         });
@@ -1838,10 +1890,24 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         const tr = document.createElement("tr");
         const isOver = r.availBudgetDb <= 0;
         const budgetHtml = `<span style="color:${isOver ? "var(--fail)" : "inherit"}; font-weight:700;">${r.availBudgetDb.toFixed(2)}</span>`;
-        const sugLenHtml = `<strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">${formatLenFromMil(r.suggestedCarrierMil)}</strong>`;
+        const postSubHtml = r.postRefMil !== null
+          ? `<div style="font-size:11px; font-weight:500; color:var(--text-dim); margin-top:2px;" title="不含 AC Cap、Via 損耗，僅供參考">Post 參考: ${formatLenFromMil(r.postRefMil)}</div>`
+          : "";
+        const sugLenHtml = `<strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">${formatLenFromMil(r.suggestedCarrierMil)}</strong>${postSubHtml}`;
 
         let specCellHtml = escapeHtml(r.appliedSpecName);
-        if (r.category !== "DDI") {
+        if (r.category === "SATA") {
+          const isRed = r.effectiveRep === "redriver";
+          const curVal = `${r.sataArch}::${r.effectiveRep}`;
+          specCellHtml = `
+            <select class="inline-spec-select ${isRed ? "is-redriver" : ""}" data-sata-lane-key="${escapeHtml(r.laneKey)}">
+              <option value="m2::none" ${curVal === "m2::none" ? "selected" : ""}>SATA Gen3 (M.2) (無中繼器)</option>
+              <option value="m2::redriver" ${curVal === "m2::redriver" ? "selected" : ""}>SATA Gen3 (M.2) + Redriver</option>
+              <option value="cabled::none" ${curVal === "cabled::none" ? "selected" : ""}>SATA Gen3 (Cabled) (無中繼器)</option>
+              <option value="cabled::redriver" ${curVal === "cabled::redriver" ? "selected" : ""}>SATA Gen3 (Cabled) + Redriver</option>
+            </select>
+          `;
+        } else if (r.category !== "DDI") {
           const isRed = r.effectiveRep === "redriver";
           specCellHtml = `
             <select class="inline-spec-select ${isRed ? "is-redriver" : ""}" data-lane-key="${escapeHtml(r.laneKey)}">
@@ -1866,10 +1932,19 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       tbody.innerHTML = "";
       tbody.appendChild(frag);
 
-      tbody.querySelectorAll(".inline-spec-select").forEach((sel) => {
+      tbody.querySelectorAll("[data-lane-key]").forEach((sel) => {
         sel.addEventListener("change", () => {
           const key = sel.dataset.laneKey;
           state.laneRepeaters[key] = sel.value;
+          recalculateAll();
+        });
+      });
+
+      tbody.querySelectorAll("[data-sata-lane-key]").forEach((sel) => {
+        sel.addEventListener("change", () => {
+          const key = sel.dataset.sataLaneKey;
+          const [arch, repeater] = sel.value.split("::");
+          state.sataLaneConfigs[key] = { arch, repeater };
           recalculateAll();
         });
       });
@@ -1930,18 +2005,18 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         ["Connector 參數來源", el("comConnSource").selectedOptions[0].textContent],
         ["目前匯出篩選分類", state.activeCategory],
         [],
-        ["各分類套用標準摘要", "訊號標準", "拓撲 / 中繼器", "Target Margin (dB)"]
+        ["各分類套用標準摘要", "訊號標準", "拓撲", "Target Margin (dB)", "Redriver EQ Gain (dB)"]
       ];
 
       ["PCIE", "PEG", "USB3", "SATA"].forEach((cat) => {
         const st = state.categorySettings[cat];
         const sig = SIGNALS.find((s) => s.id === st.signalId);
-        summaryData.push([cat, sig.name, `${st.arch} / ${st.repeater}`, Number(st.margin).toFixed(1)]);
+        summaryData.push([cat, sig.name, st.arch, Number(st.margin).toFixed(1), Number(st.redriverGain).toFixed(1)]);
       });
       Object.keys(state.categorySettings.DDI.ports).forEach((p) => {
         const st = state.categorySettings.DDI.ports[p];
         const sig = SIGNALS.find((s) => s.id === st.signalId);
-        summaryData.push([`DDI (${p})`, sig.name, `repeater: ${st.repeater}`, Number(st.margin).toFixed(1)]);
+        summaryData.push([`DDI (${p})`, sig.name, `repeater: ${st.repeater}`, Number(st.margin).toFixed(1), "--"]);
       });
 
       const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
@@ -1951,7 +2026,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         "Category", "PIN", "Signal Name",
         "Module Length (mil)", "Applied Spec", "Module Loss (dB)",
         "Available Carrier Budget (dB)", "Suggested Carrier Length (mil)", "Suggested Carrier Length (inch)",
-        "Topology / Remark"
+        "Post-channel 參考線長 (mil)", "Topology / Remark"
       ];
       const guideRows = rows.map((r) => [
         r.category, r.pin, r.signalName,
@@ -1960,6 +2035,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         Number(r.availBudgetDb.toFixed(2)),
         Number(r.suggestedCarrierMil.toFixed(2)),
         Number((r.suggestedCarrierMil / 1000).toFixed(3)),
+        r.postRefMil !== null ? Number(r.postRefMil.toFixed(2)) : "",
         r.remark
       ]);
       const wsGuide = XLSX.utils.aoa_to_sheet([guideHeader, ...guideRows]);
@@ -1975,13 +2051,14 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       if (!rows.length) return;
       const headers = [
         "Category", "PIN", "Signal Name", "Applied Spec",
-        "Available Carrier Budget (dB)", "Carrier 走線長度 (mil) Max."
+        "Available Carrier Budget (dB)", "Carrier 走線長度 (mil) Max.", "Post-channel 參考線長 (mil)"
       ];
       const csvLines = [headers.join(",")];
       rows.forEach((r) => {
         const vals = [
           r.category, r.pin, r.signalName, r.appliedSpecName,
-          r.availBudgetDb.toFixed(2), r.suggestedCarrierMil.toFixed(2)
+          r.availBudgetDb.toFixed(2), r.suggestedCarrierMil.toFixed(2),
+          r.postRefMil !== null ? r.postRefMil.toFixed(2) : ""
         ].map((v) => `"${String(v).replace(/"/g, '""')}"`);
         csvLines.push(vals.join(","));
       });
@@ -2070,6 +2147,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         el("comConnSource").value = "spec";
         state.categorySettings = createDefaultCategorySettings();
         state.laneRepeaters = {};
+        state.sataLaneConfigs = {};
         if (state.rawRows.length > 0) {
           const detectedPorts = [...new Set(state.rawRows.filter((r) => r.category === "DDI").map((r) => r.ddiPort))];
           if (detectedPorts.length > 0) {
