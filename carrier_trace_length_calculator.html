@@ -1056,6 +1056,55 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       return `${cat}::${grp || sig}`;
     }
 
+    function getSignalSortKey(row) {
+      const catIdx = SUPPORTED_CATEGORIES.indexOf(row.category);
+      const sig = String(row.signalName || "").trim().toUpperCase();
+
+      let portOrder = "";
+      let subGroupRank = 0;
+      let laneNum = 999999;
+
+      if (row.category === "DDI") {
+        portOrder = String(row.ddiPort || "").toUpperCase();
+        if (/TXRX/.test(sig)) subGroupRank = 0;
+        else if (/_TX|TX\d|TX[PN]/.test(sig)) subGroupRank = 1;
+        else if (/PAIR/.test(sig)) subGroupRank = 2;
+        else if (/AUX/.test(sig)) subGroupRank = 3;
+        else subGroupRank = 4;
+
+        const pm = sig.match(/(\d+)(?!.*\d)/);
+        if (pm) laneNum = parseInt(pm[1], 10);
+      } else {
+        const m = sig.match(/(?:PCIE|PEG)_(?:TX|RX)[PN]?_?(\d+)/)
+          || sig.match(/USB(?:32)?_(?:SS)?(?:TX|RX)[PN]?_?(\d+)/)
+          || sig.match(/SATA(\d+)_(?:TX|RX)/)
+          || sig.match(/(\d+)(?!.*\d)/);
+        if (m) laneNum = parseInt(m[1], 10);
+      }
+
+      let dirRank = 2;
+      if (/TXRX|SSTX|_TX|TX\d|TX[PN]/.test(sig)) dirRank = 0;
+      else if (/SSRX|_RX|RX\d|RX[PN]/.test(sig)) dirRank = 1;
+
+      let polRank = 2;
+      if (/\+$|P\d*$|_P_?\d*$|TXP|RXP/.test(sig)) polRank = 0;
+      else if (/-$|N\d*$|_N_?\d*$|TXN|RXN/.test(sig)) polRank = 1;
+
+      return { catIdx: catIdx === -1 ? 99 : catIdx, portOrder, subGroupRank, laneNum, dirRank, polRank, sig };
+    }
+
+    function compareSignalRows(a, b) {
+      const ka = getSignalSortKey(a);
+      const kb = getSignalSortKey(b);
+      if (ka.catIdx !== kb.catIdx) return ka.catIdx - kb.catIdx;
+      if (ka.portOrder !== kb.portOrder) return ka.portOrder.localeCompare(kb.portOrder, undefined, { numeric: true });
+      if (ka.subGroupRank !== kb.subGroupRank) return ka.subGroupRank - kb.subGroupRank;
+      if (ka.laneNum !== kb.laneNum) return ka.laneNum - kb.laneNum;
+      if (ka.dirRank !== kb.dirRank) return ka.dirRank - kb.dirRank;
+      if (ka.polRank !== kb.polRank) return ka.polRank - kb.polRank;
+      return ka.sig.localeCompare(kb.sig, undefined, { numeric: true, sensitivity: "base" });
+    }
+
     function interpolateFreq(table, freq) {
       const keys = Object.keys(table).map(Number).sort((a, b) => a - b);
       if (freq <= keys[0]) return table[keys[0]];
@@ -1257,14 +1306,15 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
             });
           }
 
-          // 過濾：僅保留 COM_Insertion_Loss_Calculator 支援分類，且排除 CLK_REF 參考時脈訊號與 DDI CTRLCLK/CTRLDATA
+          // 過濾：僅保留 COM_Insertion_Loss_Calculator 支援分類，且排除 CLK_REF、PCIE CK/CLK 與 DDI CTRLCLK/CTRLDATA
           const kept = [];
           let skipped = 0;
           allParsed.forEach((r) => {
             const isSupportedCat = SUPPORTED_CATEGORIES.includes(r.category);
             const isClkRef = /clk_ref/i.test(r.signalName);
+            const isPcieClock = (r.category === "PCIE" || r.category === "PEG") && /(?:clk|ck)/i.test(r.signalName);
             const isDdiCtrl = r.category === "DDI" && /ctrlclk|ctrldata/i.test(r.signalName);
-            if (isSupportedCat && !isClkRef && !isDdiCtrl) {
+            if (isSupportedCat && !isClkRef && !isPcieClock && !isDdiCtrl) {
               if (r.category === "DDI") {
                 r.ddiPort = extractDdiPort(r.signalName, r.groupText);
               } else {
@@ -1275,6 +1325,8 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
               skipped++;
             }
           });
+
+          kept.sort(compareSignalRows);
 
           // 依實際偵測到的 DDI Port 初始化 DDI Port 設定
           const detectedPorts = [...new Set(kept.filter((r) => r.category === "DDI").map((r) => r.ddiPort))];
