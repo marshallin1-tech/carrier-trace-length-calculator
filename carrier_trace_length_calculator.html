@@ -989,6 +989,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       projectTitle: "",
       modMaterialLock: null,
       laneRepeaters: {},
+      pcieLaneConfigs: {},
       sataLaneConfigs: {},
       rawRows: [],
       filteredOutCount: 0,
@@ -1278,6 +1279,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
           // 清空並覆蓋現有專案資料
           state.rawRows = [];
           state.laneRepeaters = {};
+          state.pcieLaneConfigs = {};
           state.sataLaneConfigs = {};
           state.filteredOutCount = 0;
           state.computedRows = [];
@@ -1396,19 +1398,40 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       return state.categorySettings[row.category] || state.categorySettings.PCIE;
     }
 
+    function formatParasiticSummary(sigId, sataArch, extraVia = 0, extraCap = 0, isDdiRepeater = false) {
+      const spec = getActiveSpec(sigId, sataArch);
+      const exV = parseFloat(extraVia) || 0;
+      const exC = parseFloat(extraCap) || 0;
+      if (isDdiRepeater) {
+        const total = Math.max(0, exV + exC);
+        return `已扣除：Via 0 顆 (${exV.toFixed(2)} dB) + AC Cap ${exC.toFixed(2)} dB = ${total.toFixed(2)} dB（TCON/Redriver 模式預設歸零）`;
+      }
+      const viaBase = spec.viaCount * spec.viaLossEach;
+      const viaTotal = viaBase + exV;
+      const capTotal = spec.acCapLoss + exC;
+      const total = Math.max(0, viaTotal + capTotal);
+      const viaAdj = exV !== 0 ? `含調整 ${exV >= 0 ? "+" : ""}${exV.toFixed(2)}` : `每顆 ${spec.viaLossEach.toFixed(2)}`;
+      return `已扣除：Via ${spec.viaCount} 顆 (${viaTotal.toFixed(2)} dB，${viaAdj}) + AC Cap ${capTotal.toFixed(2)} dB = ${total.toFixed(2)} dB`;
+    }
+
     function calculateRow(row) {
       const setting = getRowSetting(row);
       const sigId = setting.signalId;
       const sig = SIGNALS.find((s) => s.id === sigId);
+      const isPcieCat = row.category === "PCIE" || row.category === "PEG";
+      const pcieCfg = isPcieCat
+        ? (state.pcieLaneConfigs[row.laneKey] || { arch: setting.arch, repeater: "none" })
+        : null;
       const sataCfg = row.category === "SATA"
         ? (state.sataLaneConfigs[row.laneKey] || { arch: setting.arch, repeater: "none" })
         : null;
+      const pcieArch = isPcieCat ? pcieCfg.arch : setting.arch;
       const sataArch = row.category === "SATA" ? sataCfg.arch : "m2";
       const spec = getActiveSpec(sigId, sataArch);
 
       const effectiveRep = row.category === "DDI"
         ? (sigId === "dp_1_4" ? "none" : (setting.repeater === "auto" ? (sig.defaultRepeater || "none") : setting.repeater))
-        : (row.category === "SATA" ? sataCfg.repeater : (state.laneRepeaters[row.laneKey] || "none"));
+        : (isPcieCat ? pcieCfg.repeater : (row.category === "SATA" ? sataCfg.repeater : (state.laneRepeaters[row.laneKey] || "none")));
       const isDdi = isDdiSignal(sigId);
       const isDdiRepeater = effectiveRep !== "none" && isDdi;
       const isNonDdiRedriver = effectiveRep === "redriver" && !isDdi;
@@ -1436,7 +1459,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       let extLoss = 0;
 
       if (sigId.startsWith("pcie_")) {
-        extLoss = setting.arch === "down" ? (sigId === "pcie_gen4" ? 3.0 : 4.0) : (sig.slotCardLoss || 8.0);
+        extLoss = pcieArch === "down" ? (sigId === "pcie_gen4" ? 3.0 : 4.0) : (sig.slotCardLoss || 8.0);
       } else {
         extLoss = spec.ioConnLoss + spec.extBudgetLoss;
       }
@@ -1445,7 +1468,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       if (row.category === "DDI") {
         baseSpecLabel = `${row.ddiPort || extractDdiPort(row.signalName)} · ${sig.name}`;
       } else if (sigId.startsWith("pcie_")) {
-        baseSpecLabel = `${sig.name} (${setting.arch === "down" ? "Dev Down" : "Dev Up"})`;
+        baseSpecLabel = `${sig.name} (${pcieArch === "down" ? "Dev Down" : "Dev Up"})`;
       } else if (sigId === "sata_gen3") {
         baseSpecLabel = `${sig.name} (${sataArch === "m2" ? "M.2" : "Cabled"})`;
       }
@@ -1479,7 +1502,9 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
 
       return {
         ...row,
+        sigNameBase: sig.name,
         baseSpecLabel,
+        pcieArch,
         sataArch,
         effectiveRep,
         ddiRepeaterTarget,
@@ -1511,12 +1536,36 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       return `Post-channel 參考（選 Redriver 時）：EQ ${eqGain.toFixed(1)} − 外部 ${extLoss.toFixed(2)} = ${postBudget.toFixed(2)} dB → 約 ${formatLenFromMil(postMil)} ${state.unit}（不含 AC Cap / Via，僅供參考）`;
     }
 
+    function computeCatSpecParasiticText(cat) {
+      const st = state.categorySettings[cat];
+      if (!st) return "";
+      const spec = getActiveSpec(st.signalId, cat === "SATA" ? st.arch : "m2");
+      const totalB = getActiveTotalBudget(st.signalId);
+      const pText = formatParasiticSummary(st.signalId, cat === "SATA" ? st.arch : "m2", st.extraVia, st.extraCap, false);
+      return `Total ${totalB.toFixed(1)} dB｜Mod Pkg ${spec.pkgLoss.toFixed(1)} dB｜Conn ${getConnLossForSignal(st.signalId, st.arch).toFixed(2)} dB｜${pText}`;
+    }
+
     function recalculateAll() {
       state.computedRows = state.rawRows.map(calculateRow);
       updateGlobalMaterialLabels();
       const postPreview = el("postPreviewNote");
       if (postPreview && state.activeCategory !== "ALL" && state.activeCategory !== "DDI") {
         postPreview.textContent = computePostPreviewText(state.activeCategory);
+      }
+      const catParaNote = el("catSpecParasiticNote");
+      if (catParaNote && state.activeCategory !== "ALL" && state.activeCategory !== "DDI") {
+        catParaNote.textContent = computeCatSpecParasiticText(state.activeCategory);
+      }
+      if (state.activeCategory === "DDI") {
+        Object.keys(state.categorySettings.DDI.ports).forEach((p) => {
+          const noteEl = el(`ddiParasitic_${p}`);
+          if (noteEl) {
+            const st = state.categorySettings.DDI.ports[p];
+            const sig = SIGNALS.find((s) => s.id === st.signalId);
+            const effRep = st.signalId === "dp_1_4" ? "none" : (st.repeater === "auto" ? (sig.defaultRepeater || "none") : st.repeater);
+            noteEl.textContent = formatParasiticSummary(st.signalId, "m2", st.extraVia, st.extraCap, effRep !== "none");
+          }
+        });
       }
       renderTableAndKpis();
     }
@@ -1591,6 +1640,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
           const archText = (cat === "PCIE" || cat === "PEG")
             ? (st.arch === "down" ? "Device Down" : "Device Up")
             : (cat === "SATA" ? (st.arch === "m2" ? "M.2 Card" : "Cabled") : "Standard");
+          const pText = formatParasiticSummary(st.signalId, cat === "SATA" ? st.arch : "m2", st.extraVia, st.extraCap, false);
           cards.push(`
             <div class="section-box">
               <div class="section-header">
@@ -1598,12 +1648,20 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
                 <button type="button" class="advanced-toggle no-print" onclick="switchCategoryTab('${cat}')">編輯設定 →</button>
               </div>
               <div style="font-size:13px; font-weight:700; color:var(--text-main);">${sig.name} · ${archText}</div>
-              <div style="font-size:12px; color:var(--text-muted);">Margin：${Number(st.margin).toFixed(1)} dB｜中繼器：依明細表各 Lane 個別設定</div>
+              <div style="font-size:12px; color:var(--text-muted);">Margin：${Number(st.margin).toFixed(1)} dB｜EQ：${Number(st.redriverGain).toFixed(1)} dB</div>
+              <div style="font-size:11.5px; color:var(--text-dim);">${pText}</div>
             </div>
           `);
         });
 
         const ddiPorts = Object.keys(state.categorySettings.DDI.ports);
+        const ddiLines = ddiPorts.map((p) => {
+          const st = state.categorySettings.DDI.ports[p];
+          const sig = SIGNALS.find((s) => s.id === st.signalId);
+          const effRep = st.signalId === "dp_1_4" ? "none" : (st.repeater === "auto" ? (sig.defaultRepeater || "none") : st.repeater);
+          const pText = formatParasiticSummary(st.signalId, "m2", st.extraVia, st.extraCap, effRep !== "none");
+          return `<div style="font-size:11.5px; color:var(--text-dim);"><strong>${escapeHtml(p)} (${sig.name})</strong>：${pText}</div>`;
+        }).join("");
         const ddiSummary = ddiPorts.map((p) => {
           const st = state.categorySettings.DDI.ports[p];
           const sig = SIGNALS.find((s) => s.id === st.signalId);
@@ -1616,7 +1674,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
               <button type="button" class="advanced-toggle no-print" onclick="switchCategoryTab('DDI')">編輯設定 →</button>
             </div>
             <div style="font-size:13px; font-weight:700; color:var(--text-main);">${escapeHtml(ddiSummary)}</div>
-            <div style="font-size:12px; color:var(--text-muted);">可於 DDI 頁籤分別設定各 Port 之 DP / HDMI 標準</div>
+            ${ddiLines}
           </div>
         `);
 
@@ -1686,6 +1744,10 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
                   </div>
                 </div>
               </div>
+              ${(() => {
+                const effRep = st.signalId === "dp_1_4" ? "none" : (st.repeater === "auto" ? (sig.defaultRepeater || "none") : st.repeater);
+                return `<div class="note-box" id="ddiParasitic_${escapeHtml(port)}">${formatParasiticSummary(st.signalId, "m2", st.extraVia, st.extraCap, effRep !== "none")}</div>`;
+              })()}
               ${warnHtml}
             </div>
           `;
@@ -1804,8 +1866,8 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
                 </div>
               </div>
             </div>
-            <div class="note-box">
-              Total Budget ${totalB.toFixed(1)} dB｜Mod Pkg ${spec.pkgLoss.toFixed(1)} dB｜Conn ${getConnLossForSignal(st.signalId, st.arch).toFixed(2)} dB｜預設 Via/Cap ${(spec.viaCount * spec.viaLossEach + spec.acCapLoss).toFixed(2)} dB
+            <div class="note-box" id="catSpecParasiticNote">
+              ${computeCatSpecParasiticText(cat)}
             </div>
           </div>
         </div>
@@ -1817,7 +1879,11 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
           const f = ctrl.dataset.catField;
           const val = ctrl.type === "number" ? (parseFloat(ctrl.value) || 0) : ctrl.value;
           state.categorySettings[cat][f] = val;
-          if (cat === "SATA" && f === "arch") {
+          if ((cat === "PCIE" || cat === "PEG") && f === "arch") {
+            Object.keys(state.pcieLaneConfigs).forEach((k) => {
+              if (k.startsWith(`${cat}::`)) state.pcieLaneConfigs[k].arch = val;
+            });
+          } else if (cat === "SATA" && f === "arch") {
             Object.keys(state.sataLaneConfigs).forEach((k) => {
               state.sataLaneConfigs[k].arch = val;
             });
@@ -1909,7 +1975,18 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         }
 
         let specCellHtml = escapeHtml(r.appliedSpecName);
-        if (r.category === "SATA") {
+        if (r.category === "PCIE" || r.category === "PEG") {
+          const isRed = r.effectiveRep === "redriver";
+          const curVal = `${r.pcieArch}::${r.effectiveRep}`;
+          specCellHtml = `
+            <select class="inline-spec-select ${isRed ? "is-redriver" : ""}" data-pcie-lane-key="${escapeHtml(r.laneKey)}">
+              <option value="down::none" ${curVal === "down::none" ? "selected" : ""}>${escapeHtml(r.sigNameBase)} (Dev Down · 無中繼器)</option>
+              <option value="down::redriver" ${curVal === "down::redriver" ? "selected" : ""}>${escapeHtml(r.sigNameBase)} (Dev Down) + Redriver</option>
+              <option value="up::none" ${curVal === "up::none" ? "selected" : ""}>${escapeHtml(r.sigNameBase)} (Dev Up · 無中繼器)</option>
+              <option value="up::redriver" ${curVal === "up::redriver" ? "selected" : ""}>${escapeHtml(r.sigNameBase)} (Dev Up) + Redriver</option>
+            </select>
+          `;
+        } else if (r.category === "SATA") {
           const isRed = r.effectiveRep === "redriver";
           const curVal = `${r.sataArch}::${r.effectiveRep}`;
           specCellHtml = `
@@ -1949,6 +2026,15 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         sel.addEventListener("change", () => {
           const key = sel.dataset.laneKey;
           state.laneRepeaters[key] = sel.value;
+          recalculateAll();
+        });
+      });
+
+      tbody.querySelectorAll("[data-pcie-lane-key]").forEach((sel) => {
+        sel.addEventListener("change", () => {
+          const key = sel.dataset.pcieLaneKey;
+          const [arch, repeater] = sel.value.split("::");
+          state.pcieLaneConfigs[key] = { arch, repeater };
           recalculateAll();
         });
       });
@@ -2160,6 +2246,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         el("comConnSource").value = "spec";
         state.categorySettings = createDefaultCategorySettings();
         state.laneRepeaters = {};
+        state.pcieLaneConfigs = {};
         state.sataLaneConfigs = {};
         if (state.rawRows.length > 0) {
           const detectedPorts = [...new Set(state.rawRows.filter((r) => r.category === "DDI").map((r) => r.ddiPort))];
