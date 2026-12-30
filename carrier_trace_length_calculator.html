@@ -613,7 +613,7 @@
       <div class="upload-zone" id="uploadZone">
         <div class="upload-info">
           <div class="upload-title">點擊選擇或拖放 `.xlsx` 檔案至此處</div>
-          <div class="upload-desc">請提供 Module 訊號線長表</div>
+          <div class="upload-desc" id="uploadDesc">請提供 Module 訊號線長表</div>
         </div>
         <div>
           <input type="file" id="xlsxFileInput" accept=".xlsx,.xls" style="display:none;" />
@@ -1527,6 +1527,8 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         box.innerHTML = `<span class="meta-pill">尚未載入專案檔案</span>`;
         return;
       }
+      const descEl = el("uploadDesc");
+      if (descEl) descEl.style.display = state.fileName ? "none" : "block";
       const matPill = state.modMaterialLock
         ? `<span class="meta-pill active-file">Module PCB：${escapeHtml(state.modMaterialLock.rawText)}（已依 Excel 鎖定）</span>`
         : `<span class="meta-pill">Module PCB：未宣告（可手動選擇）</span>`;
@@ -1890,10 +1892,9 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         const tr = document.createElement("tr");
         const isOver = r.availBudgetDb <= 0;
         const budgetHtml = `<span style="color:${isOver ? "var(--fail)" : "inherit"}; font-weight:700;">${r.availBudgetDb.toFixed(2)}</span>`;
-        const postSubHtml = r.postRefMil !== null
-          ? `<div style="font-size:11px; font-weight:500; color:var(--text-dim); margin-top:2px;" title="不含 AC Cap、Via 損耗，僅供參考">Post 參考: ${formatLenFromMil(r.postRefMil)}</div>`
-          : "";
-        const sugLenHtml = `<strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">${formatLenFromMil(r.suggestedCarrierMil)}</strong>${postSubHtml}`;
+        const sugLenHtml = r.postRefMil !== null
+          ? `<div><strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">Pre-Channel: ${formatLenFromMil(r.suggestedCarrierMil)}</strong></div><div style="font-size:11px; font-weight:500; color:var(--text-dim); margin-top:2px;" title="不含 AC Cap、Via 損耗，僅供參考">Post-Channel (參考): ${formatLenFromMil(r.postRefMil)}</div>`
+          : `<strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">${formatLenFromMil(r.suggestedCarrierMil)}</strong>`;
 
         let specCellHtml = escapeHtml(r.appliedSpecName);
         if (r.category === "SATA") {
