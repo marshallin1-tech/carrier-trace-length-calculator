@@ -709,7 +709,7 @@
             </div>
           </div>
           <div class="note-box">
-            各訊號分類將依自身 Nyquist 頻率自動查表或內插計算 Connector 損耗（DDI Redriver 模式依 COM HPC Spec. R1.3 Table 88/89 處理）。
+            各訊號分類將依自身 Nyquist 頻率自動查表或內插計算 Connector 損耗（COM-HPC 平台下 DP 2.1 / HDMI 2.1 Redriver 模式依 COM HPC Spec. R1.3 Table 88/89 處理，Connector 損耗規範已扣除，計為 0.00 dB）。
           </div>
         </div>
       </div>
@@ -830,7 +830,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         comeSupport: true,
         slotCardLoss: 8.0,
         come: { pkgLoss: 5.0, connLoss: 1.0, viaCount: 2, viaLossEach: 0.25, acCapLoss: 0.50, ioConnLoss: 0.0, extBudgetLoss: 3.0 },
-        comhpc: { pkgLoss: 5.0, connLoss: 1.5, viaCount: 2, viaLossEach: 0.25, acCapLoss: 0.50, ioConnLoss: 0.0, extBudgetLoss: 8.0 }
+        comhpc: { pkgLoss: 5.0, connLoss: 1.5, viaCount: 2, viaLossEach: 0.25, acCapLoss: 0.50, ioConnLoss: 0.0, extBudgetLoss: 3.0 }
       },
       {
         id: "pcie_gen5",
@@ -843,7 +843,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         slotCardLoss: 9.5,
         comeWarning: "注意：PICMG COM.0 R3.1 (COM Express) 官方最高僅規範至 PCIe Gen4，PCIe Gen5 建議採用 COM-HPC 平台。",
         come: { pkgLoss: 9.2, connLoss: 3.50, viaCount: 2, viaLossEach: 0.45, acCapLoss: 0.90, ioConnLoss: 0.0, extBudgetLoss: 9.5 },
-        comhpc: { pkgLoss: 9.2, connLoss: 2.0, viaCount: 2, viaLossEach: 0.45, acCapLoss: 0.90, ioConnLoss: 0.0, extBudgetLoss: 9.5 }
+        comhpc: { pkgLoss: 9.2, connLoss: 2.0, viaCount: 2, viaLossEach: 0.45, acCapLoss: 0.90, ioConnLoss: 0.0, extBudgetLoss: 4.0 }
       },
       {
         id: "pcie_gen6",
@@ -879,6 +879,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         budgetDefault: 23.0,
         redriverRxLoss: 2.0,
         comeSupport: true,
+        comeTightWarning: "提示：COM Express 平台下 USB3 Gen2 (10 Gb/s) 被動通道餘裕極為緊繃，已預設建議啟用 Redriver 架構（仍可於明細表手動切換）。",
         come: { pkgLoss: 1.8, connLoss: 0.80, viaCount: 2, viaLossEach: 0.20, acCapLoss: 0.20, ioConnLoss: 0.8, extBudgetLoss: 13.7 },
         comhpc: { pkgLoss: 1.8, connLoss: 0.50, viaCount: 2, viaLossEach: 0.20, acCapLoss: 0.20, ioConnLoss: 0.8, extBudgetLoss: 13.7 }
       },
@@ -913,7 +914,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         nyquist: 1.7,
         budgetDefault: 13.0,
         defaultRepeater: "redriver",
-        ddiRepeaterBudget: 9.5,
+        pconRxLoss: 2.0,
         comeSupport: true,
         come: { pkgLoss: 0.9, connLoss: 0.40, viaCount: 2, viaLossEach: 0.12, acCapLoss: 0.0, ioConnLoss: 0.7, extBudgetLoss: 9.8 },
         comhpc: { pkgLoss: 0.9, connLoss: 0.25, viaCount: 2, viaLossEach: 0.12, acCapLoss: 0.0, ioConnLoss: 0.7, extBudgetLoss: 9.8 }
@@ -1402,9 +1403,10 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       const spec = getActiveSpec(sigId, sataArch);
       const exV = parseFloat(extraVia) || 0;
       const exC = parseFloat(extraCap) || 0;
-      if (isDdiRepeater) {
+      if (isDdiRepeater && sigId !== "hdmi_1_4") {
         const total = Math.max(0, exV + exC);
-        return `已扣除：Via 0 顆 (${exV.toFixed(2)} dB) + AC Cap ${exC.toFixed(2)} dB = ${total.toFixed(2)} dB（TCON/Redriver 模式預設歸零）`;
+        const connNote = state.platform === "comhpc" ? "；Conn 規範已扣除 (0.00 dB)" : "";
+        return `已扣除：Via 0 顆 (${exV.toFixed(2)} dB) + AC Cap ${exC.toFixed(2)} dB = ${total.toFixed(2)} dB（Table 88/89 模式預設歸零${connNote}）`;
       }
       const viaBase = spec.viaCount * spec.viaLossEach;
       const viaTotal = viaBase + exV;
@@ -1429,9 +1431,10 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       const sataArch = row.category === "SATA" ? sataCfg.arch : "m2";
       const spec = getActiveSpec(sigId, sataArch);
 
+      const defaultUsb3Rep = (row.category === "USB3" && state.platform === "come") ? "redriver" : "none";
       const effectiveRep = row.category === "DDI"
         ? (sigId === "dp_1_4" ? "none" : (setting.repeater === "auto" ? (sig.defaultRepeater || "none") : setting.repeater))
-        : (isPcieCat ? pcieCfg.repeater : (row.category === "SATA" ? sataCfg.repeater : (state.laneRepeaters[row.laneKey] || "none")));
+        : (isPcieCat ? pcieCfg.repeater : (row.category === "SATA" ? sataCfg.repeater : (state.laneRepeaters[row.laneKey] || defaultUsb3Rep)));
       const isDdi = isDdiSignal(sigId);
       const isDdiRepeater = effectiveRep !== "none" && isDdi;
       const isNonDdiRedriver = effectiveRep === "redriver" && !isDdi;
@@ -1474,24 +1477,28 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       }
 
       let modeLabel = baseSpecLabel;
-      let postAvailBudget = null;
-      let postRefMil = null;
       let ddiRepeaterTarget = null;
+      let connDeductedBySpec = false;
 
       if (isDdiRepeater) {
-        totalBudget = sig.ddiRepeaterBudget;
-        pkgLoss = 0;
-        if (el("comConnSource").value === "spec") {
-          connLoss = state.platform === "come" ? 0.50 : 0.00;
+        if (sigId === "hdmi_1_4") {
+          ddiRepeaterTarget = "PCON";
+          extLoss = sig.pconRxLoss || 2.0;
+        } else {
+          totalBudget = sig.ddiRepeaterBudget;
+          pkgLoss = 0;
+          if (state.platform === "comhpc") {
+            connLoss = 0.00;
+            connDeductedBySpec = true;
+          } else if (el("comConnSource").value === "spec") {
+            connLoss = 0.50;
+          }
+          parasiticLoss = Math.max(0, extraVia + extraCap);
+          extLoss = 0;
+          ddiRepeaterTarget = "Redriver";
         }
-        parasiticLoss = Math.max(0, extraVia + extraCap);
-        extLoss = 0;
-        ddiRepeaterTarget = sigId === "hdmi_1_4" ? "TCON" : "Redriver";
         modeLabel += ` + ${ddiRepeaterTarget}`;
       } else if (isNonDdiRedriver) {
-        const eqGain = Math.max(0, parseFloat(setting.redriverGain) || 0);
-        postAvailBudget = eqGain - extLoss;
-        postRefMil = Math.max(0, postAvailBudget / carLossRate) * 1000;
         extLoss = sig.redriverRxLoss || 3.0;
         modeLabel += " + Redriver";
       }
@@ -1507,33 +1514,18 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         pcieArch,
         sataArch,
         effectiveRep,
+        isNonDdiRedriver,
         ddiRepeaterTarget,
+        connDeductedBySpec,
         appliedSpecName: modeLabel,
         modLossDb: modTraceLoss,
         availBudgetDb: availCarrierDb,
-        suggestedCarrierMil: suggestedMil,
-        postAvailBudget,
-        postRefMil
+        suggestedCarrierMil: suggestedMil
       };
     }
 
     function computePostPreviewText(cat) {
-      const st = state.categorySettings[cat];
-      if (!st) return "";
-      const sig = SIGNALS.find((s) => s.id === st.signalId);
-      const sataArch = cat === "SATA" ? st.arch : "m2";
-      const spec = getActiveSpec(st.signalId, sataArch);
-      const extLoss = st.signalId.startsWith("pcie_")
-        ? (st.arch === "down" ? (st.signalId === "pcie_gen4" ? 3.0 : 4.0) : (sig.slotCardLoss || 8.0))
-        : (spec.ioConnLoss + spec.extBudgetLoss);
-      const eqGain = Math.max(0, parseFloat(st.redriverGain) || 0);
-      const postBudget = eqGain - extLoss;
-      const carMat = el("carrierMaterialSelect").value;
-      const carRate = carMat === "custom"
-        ? Math.max(0.01, parseFloat(el("carrierCustomLoss").value) || 1.0)
-        : getMaterialLossPerInch(carMat, st.signalId);
-      const postMil = Math.max(0, postBudget / carRate) * 1000;
-      return `Post-channel 參考（選 Redriver 時）：EQ ${eqGain.toFixed(1)} − 外部 ${extLoss.toFixed(2)} = ${postBudget.toFixed(2)} dB → 約 ${formatLenFromMil(postMil)} ${state.unit}（不含 AC Cap / Via，僅供參考）`;
+      return `啟用 Redriver 時，本表僅計算 Module → Redriver 之 Pre-Ch 最大長度；Post-Ch 請設計者參考 Redriver Datasheet。`;
     }
 
     function computeCatSpecParasiticText(cat) {
@@ -1648,7 +1640,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
                 <button type="button" class="advanced-toggle no-print" onclick="switchCategoryTab('${cat}')">編輯設定 →</button>
               </div>
               <div style="font-size:13px; font-weight:700; color:var(--text-main);">${sig.name} · ${archText}</div>
-              <div style="font-size:12px; color:var(--text-muted);">Margin：${Number(st.margin).toFixed(1)} dB｜EQ：${Number(st.redriverGain).toFixed(1)} dB</div>
+              <div style="font-size:12px; color:var(--text-muted);">Margin：${Number(st.margin).toFixed(1)} dB</div>
               <div style="font-size:11.5px; color:var(--text-dim);">${pText}</div>
             </div>
           `);
@@ -1714,9 +1706,9 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
                   </select>
                   ` : `
                   <select data-ddi-port="${escapeHtml(port)}" data-field="repeater">
-                    <option value="auto" ${st.repeater === "auto" ? "selected" : ""}>${st.signalId === "hdmi_1_4" ? "依規範預設 (預設啟用 TCON)" : "依規範預設 (預設啟用 Redriver)"}</option>
+                    <option value="auto" ${st.repeater === "auto" ? "selected" : ""}>${st.signalId === "hdmi_1_4" ? "依規範預設 (預設啟用 PCON)" : "依規範預設 (預設啟用 Redriver)"}</option>
                     <option value="none" ${st.repeater === "none" ? "selected" : ""}>無中繼器 (Passive)</option>
-                    <option value="redriver" ${st.repeater === "redriver" ? "selected" : ""}>${st.signalId === "hdmi_1_4" ? "含 TCON (Table 89)" : "含 Redriver (Table 88/89)"}</option>
+                    <option value="redriver" ${st.repeater === "redriver" ? "selected" : ""}>${st.signalId === "hdmi_1_4" ? "含 PCON (Pre-Ch 雙段)" : "含 Redriver (Table 88/89)"}</option>
                   </select>
                   `}
                 </div>
@@ -1746,7 +1738,10 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
               </div>
               ${(() => {
                 const effRep = st.signalId === "dp_1_4" ? "none" : (st.repeater === "auto" ? (sig.defaultRepeater || "none") : st.repeater);
-                return `<div class="note-box" id="ddiParasitic_${escapeHtml(port)}">${formatParasiticSummary(st.signalId, "m2", st.extraVia, st.extraCap, effRep !== "none")}</div>`;
+                const postNote = effRep !== "none"
+                  ? `<div class="note-box" style="margin-top:6px;">啟用 ${st.signalId === "hdmi_1_4" ? "PCON" : "Redriver"} 時僅顯示 Pre-Ch（Module → ${st.signalId === "hdmi_1_4" ? "PCON" : "Redriver"}）長度；Post-Ch 請參考 ${st.signalId === "hdmi_1_4" ? "PCON" : "Redriver"} 的 Datasheet。</div>`
+                  : "";
+                return `<div class="note-box" id="ddiParasitic_${escapeHtml(port)}">${formatParasiticSummary(st.signalId, "m2", st.extraVia, st.extraCap, effRep !== "none")}</div>${postNote}`;
               })()}
               ${warnHtml}
             </div>
@@ -1800,9 +1795,15 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         `;
       }
 
-      const warnHtml = (state.platform === "come" && sig.comeSupport === false)
+      let warnHtml = (state.platform === "come" && sig.comeSupport === false)
         ? `<div class="warn-box" style="display:block;">${sig.comeWarning}</div>`
         : "";
+      if (state.platform === "come" && sig.comeTightWarning) {
+        warnHtml += `<div class="warn-box" style="display:block;">${sig.comeTightWarning}</div>`;
+      }
+      if ((cat === "PCIE" || cat === "PEG") && st.signalId === "pcie_gen6" && st.arch === "up") {
+        warnHtml += `<div class="note-box" style="margin-top:8px;">PCIe Gen6 (64 Gb/s PAM4) Device Up 架構依 COM-HPC R1.3 Table 55 / Base Specification BOR 規範評估，建議優先確認實際 Add-in Card 損耗預算。</div>`;
+      }
 
       const spec = getActiveSpec(st.signalId, cat === "SATA" ? st.arch : "m2");
       const totalB = getActiveTotalBudget(st.signalId);
@@ -1823,23 +1824,14 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
           </div>
           <div class="section-box">
             <div class="section-header">
-              <span>餘裕與 Redriver EQ 預算</span>
-              <span class="section-tag">Margin / EQ</span>
+              <span>餘裕與中繼器說明</span>
+              <span class="section-tag">Margin / Pre-Ch</span>
             </div>
-            <div class="grid-2">
-              <div class="field">
-                <label>設計剩餘餘裕 (Margin)</label>
-                <div class="input-with-unit">
-                  <input type="number" step="0.1" min="0" value="${Number(st.margin).toFixed(1)}" data-cat-field="margin" />
-                  <span class="unit-tag">dB</span>
-                </div>
-              </div>
-              <div class="field">
-                <label>Redriver EQ Gain</label>
-                <div class="input-with-unit">
-                  <input type="number" step="0.5" min="0" value="${Number(st.redriverGain).toFixed(1)}" data-cat-field="redriverGain" />
-                  <span class="unit-tag">dB</span>
-                </div>
+            <div class="field">
+              <label>設計剩餘餘裕 (Margin)</label>
+              <div class="input-with-unit">
+                <input type="number" step="0.1" min="0" value="${Number(st.margin).toFixed(1)}" data-cat-field="margin" />
+                <span class="unit-tag">dB</span>
               </div>
             </div>
             <div class="note-box" id="postPreviewNote">
@@ -1968,13 +1960,16 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         const isOver = r.availBudgetDb <= 0;
         const budgetHtml = `<span style="color:${isOver ? "var(--fail)" : "inherit"}; font-weight:700;">${r.availBudgetDb.toFixed(2)}</span>`;
         let sugLenHtml = `<strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">${formatLenFromMil(r.suggestedCarrierMil)}</strong>`;
-        if (r.postRefMil !== null) {
-          sugLenHtml = `<div><strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">Pre-Channel: ${formatLenFromMil(r.suggestedCarrierMil)}</strong></div><div style="font-size:11px; font-weight:500; color:var(--text-dim); margin-top:2px;" title="不含 AC Cap、Via 損耗，僅供參考">Post-Channel (參考): ${formatLenFromMil(r.postRefMil)}</div>`;
+        if (r.isNonDdiRedriver) {
+          sugLenHtml = `<div><strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">Pre-Ch (Module → Redriver): ${formatLenFromMil(r.suggestedCarrierMil)}</strong></div><div style="font-size:11px; font-weight:500; color:var(--text-dim); margin-top:2px;">Post-Ch 請設計者參考 Redriver Datasheet</div>`;
         } else if (r.ddiRepeaterTarget) {
-          sugLenHtml = `<strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">Module → ${r.ddiRepeaterTarget}: ${formatLenFromMil(r.suggestedCarrierMil)}</strong>`;
+          sugLenHtml = `<div><strong style="color:${isOver ? "var(--fail)" : "var(--accent)"};">Pre-Ch (Module → ${r.ddiRepeaterTarget}): ${formatLenFromMil(r.suggestedCarrierMil)}</strong></div><div style="font-size:11px; font-weight:500; color:var(--text-dim); margin-top:2px;">Post-Ch 請設計者參考 ${r.ddiRepeaterTarget} Datasheet</div>`;
         }
 
         let specCellHtml = escapeHtml(r.appliedSpecName);
+        if (r.connDeductedBySpec) {
+          specCellHtml += `<div style="font-size:11px; color:var(--text-dim); margin-top:2px;">Conn：規範已扣除 (0.00 dB)</div>`;
+        }
         if (r.category === "PCIE" || r.category === "PEG") {
           const isRed = r.effectiveRep === "redriver";
           const curVal = `${r.pcieArch}::${r.effectiveRep}`;
@@ -2104,18 +2099,18 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         ["Connector 參數來源", el("comConnSource").selectedOptions[0].textContent],
         ["目前匯出篩選分類", state.activeCategory],
         [],
-        ["各分類套用標準摘要", "訊號標準", "拓撲", "Target Margin (dB)", "Redriver EQ Gain (dB)"]
+        ["各分類套用標準摘要", "訊號標準", "拓撲", "Target Margin (dB)", "Post-Ch 備註"]
       ];
 
       ["PCIE", "PEG", "USB3", "SATA"].forEach((cat) => {
         const st = state.categorySettings[cat];
         const sig = SIGNALS.find((s) => s.id === st.signalId);
-        summaryData.push([cat, sig.name, st.arch, Number(st.margin).toFixed(1), Number(st.redriverGain).toFixed(1)]);
+        summaryData.push([cat, sig.name, st.arch, Number(st.margin).toFixed(1), "選用 Redriver 時請參考 Datasheet"]);
       });
       Object.keys(state.categorySettings.DDI.ports).forEach((p) => {
         const st = state.categorySettings.DDI.ports[p];
         const sig = SIGNALS.find((s) => s.id === st.signalId);
-        summaryData.push([`DDI (${p})`, sig.name, `repeater: ${st.repeater}`, Number(st.margin).toFixed(1), "--"]);
+        summaryData.push([`DDI (${p})`, sig.name, `repeater: ${st.repeater}`, Number(st.margin).toFixed(1), "選用 PCON/Redriver 時請參考 Datasheet"]);
       });
 
       const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
@@ -2125,18 +2120,24 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         "Category", "PIN", "Signal Name",
         "Module Length (mil)", "Applied Spec", "Module Loss (dB)",
         "Available Carrier Budget (dB)", "Suggested Carrier Length (mil)", "Suggested Carrier Length (inch)",
-        "Post-channel 參考線長 (mil)", "Topology / Remark"
+        "Post-Ch 設計備註", "Topology / Remark"
       ];
-      const guideRows = rows.map((r) => [
-        r.category, r.pin, r.signalName,
-        Number(r.modLenMil.toFixed(2)), r.appliedSpecName,
-        Number(r.modLossDb.toFixed(2)),
-        Number(r.availBudgetDb.toFixed(2)),
-        Number(r.suggestedCarrierMil.toFixed(2)),
-        Number((r.suggestedCarrierMil / 1000).toFixed(3)),
-        r.postRefMil !== null ? Number(r.postRefMil.toFixed(2)) : "",
-        r.remark
-      ]);
+      const guideRows = rows.map((r) => {
+        const postNote = r.isNonDdiRedriver
+          ? "Post-Ch 請設計者參考 Redriver Datasheet"
+          : (r.ddiRepeaterTarget ? `Post-Ch 請設計者參考 ${r.ddiRepeaterTarget} Datasheet` : "");
+        return [
+          r.category, r.pin, r.signalName,
+          Number(r.modLenMil.toFixed(2)),
+          r.connDeductedBySpec ? `${r.appliedSpecName} (Conn 規範已扣除)` : r.appliedSpecName,
+          Number(r.modLossDb.toFixed(2)),
+          Number(r.availBudgetDb.toFixed(2)),
+          Number(r.suggestedCarrierMil.toFixed(2)),
+          Number((r.suggestedCarrierMil / 1000).toFixed(3)),
+          postNote,
+          r.remark
+        ];
+      });
       const wsGuide = XLSX.utils.aoa_to_sheet([guideHeader, ...guideRows]);
       XLSX.utils.book_append_sheet(wb, wsGuide, "Carrier_Length_Guide");
 
@@ -2150,14 +2151,18 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       if (!rows.length) return;
       const headers = [
         "Category", "PIN", "Signal Name", "Applied Spec",
-        "Available Carrier Budget (dB)", "Carrier 走線長度 (mil) Max.", "Post-channel 參考線長 (mil)"
+        "Available Carrier Budget (dB)", "Carrier 走線長度 (mil) Max.", "Post-Ch 設計備註"
       ];
       const csvLines = [headers.join(",")];
       rows.forEach((r) => {
+        const postNote = r.isNonDdiRedriver
+          ? "Post-Ch 請設計者參考 Redriver Datasheet"
+          : (r.ddiRepeaterTarget ? `Post-Ch 請設計者參考 ${r.ddiRepeaterTarget} Datasheet` : "");
         const vals = [
-          r.category, r.pin, r.signalName, r.appliedSpecName,
+          r.category, r.pin, r.signalName,
+          r.connDeductedBySpec ? `${r.appliedSpecName} (Conn 規範已扣除)` : r.appliedSpecName,
           r.availBudgetDb.toFixed(2), r.suggestedCarrierMil.toFixed(2),
-          r.postRefMil !== null ? r.postRefMil.toFixed(2) : ""
+          postNote
         ].map((v) => `"${String(v).replace(/"/g, '""')}"`);
         csvLines.push(vals.join(","));
       });
