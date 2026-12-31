@@ -966,15 +966,15 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
 
     function createDefaultCategorySettings() {
       return {
-        PCIE: { signalId: "pcie_gen4", arch: "down", repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0 },
-        PEG:  { signalId: "pcie_gen4", arch: "down", repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0 },
-        USB3: { signalId: "usb3_gen2", arch: "none", repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0 },
-        SATA: { signalId: "sata_gen3", arch: "m2",   repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0 },
+        PCIE: { signalId: "pcie_gen4", arch: "down", repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0, connOverride: null },
+        PEG:  { signalId: "pcie_gen4", arch: "down", repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0, connOverride: null },
+        USB3: { signalId: "usb3_gen2", arch: "none", repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0, connOverride: null },
+        SATA: { signalId: "sata_gen3", arch: "m2",   repeater: "auto", margin: 0.0, redriverGain: 8.0, extraVia: 0.0, extraCap: 0.0, connOverride: null },
         DDI:  {
           ports: {
-            DDI1: { signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0 },
-            DDI2: { signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0 },
-            DDI3: { signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0 }
+            DDI1: { signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0, connOverride: null },
+            DDI2: { signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0, connOverride: null },
+            DDI3: { signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0, connOverride: null }
           }
         }
       };
@@ -1339,7 +1339,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
             const newPorts = {};
             detectedPorts.forEach((p) => {
               newPorts[p] = state.categorySettings.DDI.ports[p] || {
-                signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0
+                signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0, connOverride: null
               };
             });
             state.categorySettings.DDI.ports = newPorts;
@@ -1389,6 +1389,24 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         return interpolateFreq(HIROSE_IT18_HPC_IL, sig.nyquist);
       }
       return spec.connLoss;
+    }
+
+    function resolveEffectiveConnLoss(sigId, sataArch, setting, isDdiRepeater = false) {
+      const hasOverride = setting && setting.connOverride !== null && setting.connOverride !== undefined && setting.connOverride !== "" && !isNaN(parseFloat(setting.connOverride));
+      if (isDdiRepeater && sigId !== "hdmi_1_4") {
+        if (state.platform === "comhpc") {
+          return { connLoss: 0.00, connDeductedBySpec: true, isOverridden: false };
+        }
+        if (hasOverride) {
+          return { connLoss: Math.max(0, parseFloat(setting.connOverride)), connDeductedBySpec: false, isOverridden: true };
+        }
+        const comeConn = el("comConnSource").value === "spec" ? 0.50 : getConnLossForSignal(sigId, sataArch);
+        return { connLoss: comeConn, connDeductedBySpec: false, isOverridden: false };
+      }
+      if (hasOverride) {
+        return { connLoss: Math.max(0, parseFloat(setting.connOverride)), connDeductedBySpec: false, isOverridden: true };
+      }
+      return { connLoss: getConnLossForSignal(sigId, sataArch), connDeductedBySpec: false, isOverridden: false };
     }
 
     function getRowSetting(row) {
@@ -1457,7 +1475,8 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
 
       let totalBudget = getActiveTotalBudget(sigId);
       let pkgLoss = spec.pkgLoss;
-      let connLoss = getConnLossForSignal(sigId, sataArch);
+      const connInfo = resolveEffectiveConnLoss(sigId, sataArch, setting, isDdiRepeater);
+      let connLoss = connInfo.connLoss;
       let parasiticLoss = Math.max(0, (spec.viaCount * spec.viaLossEach + spec.acCapLoss) + extraVia + extraCap);
       let extLoss = 0;
 
@@ -1478,7 +1497,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
 
       let modeLabel = baseSpecLabel;
       let ddiRepeaterTarget = null;
-      let connDeductedBySpec = false;
+      let connDeductedBySpec = connInfo.connDeductedBySpec;
 
       if (isDdiRepeater) {
         if (sigId === "hdmi_1_4") {
@@ -1487,12 +1506,6 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         } else {
           totalBudget = sig.ddiRepeaterBudget;
           pkgLoss = 0;
-          if (state.platform === "comhpc") {
-            connLoss = 0.00;
-            connDeductedBySpec = true;
-          } else if (el("comConnSource").value === "spec") {
-            connLoss = 0.50;
-          }
           parasiticLoss = Math.max(0, extraVia + extraCap);
           extLoss = 0;
           ddiRepeaterTarget = "Redriver";
@@ -1533,8 +1546,10 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       if (!st) return "";
       const spec = getActiveSpec(st.signalId, cat === "SATA" ? st.arch : "m2");
       const totalB = getActiveTotalBudget(st.signalId);
+      const connInfo = resolveEffectiveConnLoss(st.signalId, cat === "SATA" ? st.arch : "m2", st, false);
+      const connTag = connInfo.isOverridden ? " (覆寫)" : "";
       const pText = formatParasiticSummary(st.signalId, cat === "SATA" ? st.arch : "m2", st.extraVia, st.extraCap, false);
-      return `Total ${totalB.toFixed(1)} dB｜Mod Pkg ${spec.pkgLoss.toFixed(1)} dB｜Conn ${getConnLossForSignal(st.signalId, st.arch).toFixed(2)} dB｜${pText}`;
+      return `Total ${totalB.toFixed(1)} dB｜Mod Pkg ${spec.pkgLoss.toFixed(1)} dB｜Conn ${connInfo.connLoss.toFixed(2)} dB${connTag}｜${pText}`;
     }
 
     function recalculateAll() {
@@ -1738,10 +1753,27 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
               </div>
               ${(() => {
                 const effRep = st.signalId === "dp_1_4" ? "none" : (st.repeater === "auto" ? (sig.defaultRepeater || "none") : st.repeater);
+                const isTable88_89 = effRep !== "none" && st.signalId !== "hdmi_1_4";
+                const isConnLocked = isTable88_89 && state.platform === "comhpc";
+                const autoConn = (isTable88_89 && state.platform === "come" && el("comConnSource").value === "spec")
+                  ? 0.50
+                  : getConnLossForSignal(st.signalId, "m2");
+                const connVal = (!isConnLocked && st.connOverride !== null && st.connOverride !== undefined && st.connOverride !== "")
+                  ? Number(st.connOverride).toFixed(2)
+                  : "";
+                const connPh = isConnLocked ? "規範已扣除 (0.00)" : `自動 (${autoConn.toFixed(2)})`;
                 const postNote = effRep !== "none"
                   ? `<div class="note-box" style="margin-top:6px;">啟用 ${st.signalId === "hdmi_1_4" ? "PCON" : "Redriver"} 時僅顯示 Pre-Ch（Module → ${st.signalId === "hdmi_1_4" ? "PCON" : "Redriver"}）長度；Post-Ch 請參考 ${st.signalId === "hdmi_1_4" ? "PCON" : "Redriver"} 的 Datasheet。</div>`
                   : "";
-                return `<div class="note-box" id="ddiParasitic_${escapeHtml(port)}">${formatParasiticSummary(st.signalId, "m2", st.extraVia, st.extraCap, effRep !== "none")}</div>${postNote}`;
+                return `
+                  <div class="field" style="margin-bottom:8px;">
+                    <label>Connector 損耗覆寫 <span class="hint">${isConnLocked ? "COM-HPC 規範已扣除" : "留空則依全域查表"}</span></label>
+                    <div class="input-with-unit">
+                      <input type="number" step="0.01" min="0" placeholder="${connPh}" value="${connVal}" data-ddi-port="${escapeHtml(port)}" data-field="connOverride" ${isConnLocked ? "disabled" : ""} />
+                      <span class="unit-tag">dB</span>
+                    </div>
+                  </div>
+                  <div class="note-box" id="ddiParasitic_${escapeHtml(port)}">${formatParasiticSummary(st.signalId, "m2", st.extraVia, st.extraCap, effRep !== "none")}</div>${postNote}`;
               })()}
               ${warnHtml}
             </div>
@@ -1755,8 +1787,13 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
           ctrl.addEventListener(ev, () => {
             const p = ctrl.dataset.ddiPort;
             const f = ctrl.dataset.field;
-            state.categorySettings.DDI.ports[p][f] = ctrl.type === "number" ? (parseFloat(ctrl.value) || 0) : ctrl.value;
-            if (f === "signalId") renderCategoryConfigPanel();
+            if (f === "connOverride") {
+              const raw = ctrl.value.trim();
+              state.categorySettings.DDI.ports[p][f] = raw === "" ? null : Math.max(0, parseFloat(raw) || 0);
+            } else {
+              state.categorySettings.DDI.ports[p][f] = ctrl.type === "number" ? (parseFloat(ctrl.value) || 0) : ctrl.value;
+            }
+            if (f === "signalId" || f === "repeater") renderCategoryConfigPanel();
             recalculateAll();
           });
         });
@@ -1858,6 +1895,13 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
                 </div>
               </div>
             </div>
+            <div class="field">
+              <label>Connector 損耗覆寫 <span class="hint">留空則依全域查表</span></label>
+              <div class="input-with-unit">
+                <input type="number" step="0.01" min="0" placeholder="自動 (${getConnLossForSignal(st.signalId, cat === "SATA" ? st.arch : "m2").toFixed(2)})" value="${(st.connOverride !== null && st.connOverride !== undefined && st.connOverride !== "") ? Number(st.connOverride).toFixed(2) : ""}" data-cat-field="connOverride" />
+                <span class="unit-tag">dB</span>
+              </div>
+            </div>
             <div class="note-box" id="catSpecParasiticNote">
               ${computeCatSpecParasiticText(cat)}
             </div>
@@ -1869,7 +1913,13 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
         const ev = ctrl.tagName === "SELECT" ? "change" : "input";
         ctrl.addEventListener(ev, () => {
           const f = ctrl.dataset.catField;
-          const val = ctrl.type === "number" ? (parseFloat(ctrl.value) || 0) : ctrl.value;
+          let val;
+          if (f === "connOverride") {
+            const raw = ctrl.value.trim();
+            val = raw === "" ? null : Math.max(0, parseFloat(raw) || 0);
+          } else {
+            val = ctrl.type === "number" ? (parseFloat(ctrl.value) || 0) : ctrl.value;
+          }
           state.categorySettings[cat][f] = val;
           if ((cat === "PCIE" || cat === "PEG") && f === "arch") {
             Object.keys(state.pcieLaneConfigs).forEach((k) => {
@@ -1913,6 +1963,16 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       el("carrierCustomLoss").disabled = carMat !== "custom";
       if (modMat !== "custom") el("modCustomLoss").value = getMaterialLossPerInch(modMat, refSigId).toFixed(2);
       if (carMat !== "custom") el("carrierCustomLoss").value = getMaterialLossPerInch(carMat, refSigId).toFixed(2);
+
+      const connSrc = el("comConnSource").value;
+      el("comConnCustom").disabled = connSrc !== "custom";
+      if (connSrc !== "custom") {
+        let refSataArch = "m2";
+        if (state.activeCategory === "SATA" && state.categorySettings.SATA) {
+          refSataArch = state.categorySettings.SATA.arch;
+        }
+        el("comConnCustom").value = getConnLossForSignal(refSigId, refSataArch).toFixed(2);
+      }
     }
 
     function getFilteredRows() {
@@ -2258,7 +2318,7 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
           if (detectedPorts.length > 0) {
             const newPorts = {};
             detectedPorts.forEach((p) => {
-              newPorts[p] = { signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0 };
+              newPorts[p] = { signalId: "dp_1_4", repeater: "auto", margin: 0.0, extraVia: 0.0, extraCap: 0.0, connOverride: null };
             });
             state.categorySettings.DDI.ports = newPorts;
           }
